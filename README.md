@@ -184,23 +184,37 @@ npm audit --audit-level=moderate
 
 ## GitHub Pages 发布
 
-`.github/workflows/deploy.yml` 在推送到 `main` 或手动触发时执行：
+`.github/workflows/deploy.yml` 在推送到 `main` 或手动触发时执行，分为 `build` 与 `deploy` 两个作业：
 
-1. 使用 `actions/checkout@v5` 检出代码；
-2. 使用 `actions/setup-node@v5`（Node.js 22）安装锁定依赖；
-3. 运行测试并构建 `dist/`；
-4. 由 `actions/configure-pages@v6` 读取 Pages 配置；
-5. 使用 `actions/upload-pages-artifact@v5` 上传 artifact；
-6. 使用 `actions/deploy-pages@v5` 发布站点。
+1. `build` 作业使用 `actions/checkout@v5` 检出代码，`actions/setup-node@v5`（Node.js 22）安装锁定依赖；
+2. `build` 作业运行测试与 `npm run build`，并校验 `dist/index.html`、`dist/.nojekyll` 存在；
+3. `build` 作业由 `actions/configure-pages@v6` 读取 Pages 配置，再用 `actions/upload-pages-artifact@v5` 上传 `github-pages` artifact；
+4. `deploy` 作业通过 `needs: build` 在同一工作流运行中启动，先轮询等待 artifact 元数据可见；
+5. `deploy` 作业使用 `actions/deploy-pages@v5` 发布站点。
 
-工作流固定运行在 `ubuntu-24.04`，并保留最小权限：
+`upload-pages-artifact` v4+ 默认排除以点开头的隐藏文件。`public/.nojekyll` 是 Pages 必需的隐藏文件，因此工作流显式设置：
+
+```yaml
+with:
+  path: dist
+  include-hidden-files: true
+```
+
+`deploy` 只查询当前工作流运行的 artifacts。上传与部署在同一秒完成时，制品元数据可能尚未对 `deploy-pages` 可见；工作流会在部署前轮询 `/actions/runs/<id>/artifacts`，最多等待 60 秒。
+
+工作流固定运行在 `ubuntu-24.04`，并使用最小权限：
 
 ```yaml
 permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 ```
+
+`actions: read` 仅用于部署前查询当前运行的 artifact。
+
+`concurrency` 使用 `cancel-in-progress: false`，新的推送会排队等待，而不是取消正在进行的生产部署。
 
 ### 首次启用 Pages
 
@@ -218,6 +232,8 @@ Vite 使用相对基路径，站点可在 `/<repo>/` 子路径下工作。
 | --- | --- | --- |
 | `Get Pages site failed` / `HttpError: Not Found` | 仓库尚未创建 Pages 站点，或构建来源不是 GitHub Actions | 按“首次启用 Pages”完成设置后重跑工作流。 |
 | `enablement` 提示权限不足 | 自动启用需要非 `GITHUB_TOKEN` 的 PAT 或 GitHub App 权限 | 不推荐为此新增长期凭据；直接手动启用 Pages。 |
+| `No artifacts named "github-pages" were found for this workflow run` | 上传与部署在同一秒发生，制品元数据尚未对 `deploy-pages` 可见；也可能来自跨运行部署或自定义名称不一致 | 保持 `build` / `deploy` 在同一工作流并用 `needs` 串联；工作流已在部署前轮询 artifact；不要用 `workflow_run` 跨运行部署。 |
+| 部署运行被取消 | 旧配置的 `cancel-in-progress: true` 会被新推送打断 | 已改为 `cancel-in-progress: false`，部署会排队完成。 |
 | Node.js 20 弃用告警 | 使用了旧版 Actions | 当前工作流已升级到 Node 24 运行时版本。 |
 | `ubuntu-latest` 迁移提示 | 标签未来会切换到 Ubuntu 26 | 已固定为 `ubuntu-24.04`。 |
 | 站点 404 但工作流成功 | 部署尚未传播完成，或 Pages URL 尚未生效 | 等待部署完成后刷新 Pages 地址，并确认 environment 为 `github-pages`。 |

@@ -146,6 +146,11 @@ document.documentElement.scrollWidth - window.innerWidth === 0
 - 构建目录固定为 `dist`。
 - 工作流固定运行在 `ubuntu-24.04`，避免 `ubuntu-latest` 迁移导致环境漂移。
 - 当前使用 Node 24 运行时 Actions：`checkout@v5`、`setup-node@v5`、`configure-pages@v6`、`upload-pages-artifact@v5`、`deploy-pages@v5`。
+- Pages 部署拆为 `build` 与 `deploy` 两个作业，`deploy` 使用 `needs: build`，两者必须在同一工作流运行中。
+- `upload-pages-artifact@v4+` 默认排除隐藏文件；必须设置 `include-hidden-files: true`，否则 `public/.nojekyll` 不会进入制品。
+- `deploy-pages` 只查询当前运行的 artifact。上传与部署在同一秒完成时可能出现 `No artifacts named "github-pages"` 的可见性竞态；工作流在部署前轮询 `/actions/runs/<id>/artifacts`。
+- `concurrency` 使用 `cancel-in-progress: false`，避免新推送取消正在进行的生产部署。
+- 遇到 `No artifacts named "github-pages"` 时先检查该运行的 artifacts API，而不是先怀疑 GitHub 服务故障；同时确认 `build` 与 `deploy` 在同一工作流、artifact 名称未被自定义。
 - `configure-pages` 返回 `Get Pages site failed` / `HttpError: Not Found` 时，优先检查仓库是否已创建 Pages 站点，以及来源是否为 GitHub Actions，而不是先怀疑构建产物。
 - `enablement: true` 需要非默认 `GITHUB_TOKEN` 的 PAT 或 GitHub App 权限。本项目不为此引入长期凭据，采用仓库管理员手动启用 Pages 的最小权限路径。
 - Actions 的 Node.js 运行时版本与项目 `node-version` 是两个概念：前者由 Action 主版本决定，后者由 `setup-node` 决定。
