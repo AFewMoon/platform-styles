@@ -184,20 +184,19 @@ function renderWorkbenchText(workbench, scenario) {
   });
 }
 
-function updateTabs(selectedScenarioId) {
-  document.querySelectorAll('.scene-tab').forEach((tab) => {
-    const active = tab.dataset.scene === selectedScenarioId;
+function syncChapterTabs(chapterId, scenarioId) {
+  const section = document.querySelector(`[data-chapter-section="${chapterId}"]`);
+  section?.querySelectorAll('.scene-tab').forEach((tab) => {
+    const active = tab.dataset.scene === scenarioId;
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', active ? 'true' : 'false');
     tab.tabIndex = active ? 0 : -1;
   });
-  const selected = scenarioById.get(selectedScenarioId);
-  const workbench = document.querySelector(`[data-workbench="${selected?.chapter}"]`);
-  if (workbench && selected) {
-    workbench.setAttribute('aria-labelledby', `tab-${selected.id}`);
-    workbench.dataset.currentScene = selected.id;
+  const workbench = document.querySelector(`[data-workbench="${chapterId}"]`);
+  if (workbench) {
+    workbench.setAttribute('aria-labelledby', `tab-${scenarioId}`);
+    workbench.dataset.currentScene = scenarioId;
   }
-  document.body.dataset.activeScene = selectedScenarioId;
 }
 
 function pauseWithoutLosingIntent(entry) {
@@ -266,7 +265,12 @@ function mountScene(chapterId, scenarioId, { autoPlay = false } = {}) {
     runtime.set(chapterId, entry);
 
     controls.bind(controller, scenario, (state) => {
-      if (!entry.suppressIntentUpdate) entry.wantPlaying = state.playing;
+      if (!entry.suppressIntentUpdate) {
+        entry.wantPlaying = state.playing;
+        if (state.playing && activeChapterId !== chapterId) {
+          activateChapter(chapterId);
+        }
+      }
       const stateNode = workbench.querySelector('[data-diagram-state]');
       if (stateNode) {
         stateNode.textContent = state.playing
@@ -279,7 +283,7 @@ function mountScene(chapterId, scenarioId, { autoPlay = false } = {}) {
     entry.suppressIntentUpdate = false;
 
     renderWorkbenchText(workbench, scenario);
-    updateTabs(scenarioId);
+    syncChapterTabs(chapterId, scenarioId);
     controller.emit();
     activateChapter(chapterId, { autoPlay });
     return true;
@@ -295,16 +299,29 @@ function mountScene(chapterId, scenarioId, { autoPlay = false } = {}) {
   }
 }
 
-function readScenarioFromHash() {
+function readHashTarget() {
   const raw = window.location.hash.replace(/^#/, '');
   if (!raw) return null;
+  let decoded;
   try {
-    const decoded = decodeURIComponent(raw);
-    const directId = decoded.startsWith('scene=') ? decoded.slice(6) : decoded;
-    return scenarioById.has(directId) ? directId : raw;
+    decoded = decodeURIComponent(raw);
   } catch {
-    return null;
+    return { type: 'invalid' };
   }
+  if (decoded.startsWith('scene=')) {
+    const id = decoded.slice(6);
+    return scenarioById.has(id) ? { type: 'scene', id } : { type: 'invalid' };
+  }
+  if (scenarioById.has(decoded)) return { type: 'scene', id: decoded };
+  if (chapterById.has(decoded)) return { type: 'chapter', id: decoded };
+  return { type: 'invalid' };
+}
+
+function scrollToScene(scenarioId, behavior = 'smooth') {
+  const chapter = scenarioById.get(scenarioId)?.chapter;
+  if (!chapter) return;
+  const target = document.querySelector(`[data-workbench="${chapter}"]`);
+  target?.scrollIntoView({ block: 'start', behavior });
 }
 
 function writeScenarioHash(scenarioId) {
@@ -320,6 +337,12 @@ function selectScene(scenarioId, { fromHash = false, autoPlay = false } = {}) {
     showNotice('未找到该演示，已切换到第一个图解。');
     scenario = scenarios[0];
     writeScenarioHash(scenario.id);
+  }
+  const current = runtime.get(scenario.chapter);
+  if (current?.scenario?.id === scenario.id) {
+    if (!fromHash) writeScenarioHash(scenario.id);
+    activateChapter(scenario.chapter, { autoPlay });
+    return true;
   }
   const success = mountScene(scenario.chapter, scenario.id, { autoPlay });
   if (success && !fromHash) writeScenarioHash(scenario.id);
@@ -368,9 +391,15 @@ function initEvents() {
   });
 
   window.addEventListener('hashchange', () => {
-    const scenarioId = readScenarioFromHash();
-    if (scenarioId && scenarioById.has(scenarioId)) {
-      selectScene(scenarioId, { fromHash: true, autoPlay: !reduceMotion.matches });
+    const target = readHashTarget();
+    if (target?.type === 'scene') {
+      const success = selectScene(target.id, {
+        fromHash: true,
+        autoPlay: !reduceMotion.matches,
+      });
+      if (success) scrollToScene(target.id, reduceMotion.matches ? 'auto' : 'smooth');
+    } else if (target?.type === 'chapter') {
+      activateChapter(target.id, { autoPlay: !reduceMotion.matches });
     }
   });
 
@@ -448,22 +477,21 @@ function init() {
   initEvents();
   initObservers();
 
-  const hashScenario = readScenarioFromHash();
-  const initialScenario = hashScenario && scenarioById.has(hashScenario)
-    ? hashScenario
-    : scenarios[0]?.id;
-  if (initialScenario) {
-    selectScene(initialScenario, {
-      fromHash: Boolean(window.location.hash),
-      autoPlay: !reduceMotion.matches,
-    });
-    if (window.location.hash) {
-      window.requestAnimationFrame(() => {
-        const scenario = scenarioById.get(initialScenario);
-        const target = document.querySelector(`[data-workbench="${scenario?.chapter}"]`);
-        target?.scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
-      });
+  const hashTarget = readHashTarget();
+  const autoPlay = !reduceMotion.matches;
+  if (hashTarget?.type === 'scene') {
+    const success = selectScene(hashTarget.id, { fromHash: true, autoPlay });
+    if (success) {
+      window.requestAnimationFrame(() => scrollToScene(hashTarget.id, 'auto'));
     }
+  } else if (hashTarget?.type === 'chapter') {
+    activateChapter(hashTarget.id, { autoPlay });
+    window.requestAnimationFrame(() => {
+      const section = document.querySelector(`[data-chapter-section="${hashTarget.id}"]`);
+      section?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    });
+  } else {
+    activateChapter(chapters[0]?.id, { autoPlay });
   }
 
   window.railAtlas = {

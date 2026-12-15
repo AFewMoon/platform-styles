@@ -137,7 +137,7 @@ const humpYard = {
         label: '调机',
         tone: 'cyan',
         cars: 2,
-        keyframes: [[0, 0], [2500, 0.55], [5000, 0.9], [9500, 0.9], [10000, 0.9]],
+        keyframes: [[0, 0], [2500, 0.55], [5000, 0.98], [9500, 0.98], [10000, 0.98]],
         visible: [[0, 10000]],
       },
       {
@@ -146,7 +146,6 @@ const humpYard = {
         label: '调机返回',
         tone: 'mint',
         cars: 2,
-        rotation: false,
         keyframes: [[10000, 0], [12500, 1]],
         visible: [[10000, 12500]],
       },

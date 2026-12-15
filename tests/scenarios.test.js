@@ -6,7 +6,7 @@ import {
   scenarioById,
   scenarios,
 } from '../src/data/scenarios.js';
-import { isMoverInsideFrame, isVisible, sampleFrames, sampleState } from '../src/core/svg-primitives.js';
+import { isMoverInsideFrame, isVisible, normalizeMoverAngle, sampleFrames, sampleState } from '../src/core/svg-primitives.js';
 
 const SUPPORTED_ELEMENT_TYPES = new Set([
   'track', 'platform', 'building', 'zone', 'signal', 'switch',
@@ -164,4 +164,33 @@ test('运动对象只有完整进入图框时才可见', () => {
   assert.equal(isMoverInsideFrame({ x: 930, y: 220, halfWidth: 52, halfHeight: 11 }, bounds, 12), false);
   assert.equal(isMoverInsideFrame({ x: 480, y: 20, halfWidth: 52, halfHeight: 11 }, bounds, 12), false);
   assert.equal(isMoverInsideFrame({ x: 930, y: 220, angle: 90, halfWidth: 52, halfHeight: 11 }, bounds, 12), true);
+});
+
+test('朝向归一化避免反向运行时文字倒置', () => {
+  assert.deepEqual(normalizeMoverAngle(0), { angle: 0, reversed: false });
+  assert.deepEqual(normalizeMoverAngle(180), { angle: 0, reversed: true });
+  assert.deepEqual(normalizeMoverAngle(-180), { angle: 0, reversed: true });
+  assert.deepEqual(normalizeMoverAngle(100), { angle: -80, reversed: true });
+  assert.deepEqual(normalizeMoverAngle(-95), { angle: 85, reversed: true });
+  assert.deepEqual(normalizeMoverAngle(90), { angle: 90, reversed: false });
+  assert.deepEqual(normalizeMoverAngle(Number.NaN), { angle: 0, reversed: false });
+});
+
+test('单线闭塞的等待列车完整位于图框内', () => {
+  const scenario = scenarioById.get('single-block');
+  const train = scenario.spec.trains.find((item) => item.id === 'single-b');
+  const route = scenario.spec.routes.find((item) => item.id === train.path);
+  const match = /^M(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)H(-?\d+(?:\.\d+)?)$/.exec(route.d);
+  assert.ok(match, '等待线路必须是水平直线');
+  const startX = Number(match[1]);
+  const y = Number(match[2]);
+  const endX = Number(match[3]);
+  const waitFrame = train.keyframes[1];
+  assert.equal(waitFrame[1], train.keyframes[2][1], '等待段应保持同一进度');
+  const x = startX + (endX - startX) * waitFrame[1];
+  const bounds = { minX: 0, minY: 0, maxX: 960, maxY: 440 };
+  assert.ok(
+    isMoverInsideFrame({ x, y, halfWidth: 52, halfHeight: 11 }, bounds, 12),
+    '等待中的后车应完整出现在图框内',
+  );
 });

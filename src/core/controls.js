@@ -8,6 +8,7 @@ export class DemoControls {
     this.onState = () => {};
     this.abortController = new AbortController();
     this.signal = this.abortController.signal;
+    this.isScrubbing = false;
 
     this.playButton = root.querySelector('[data-control="play"]');
     this.resetButton = root.querySelector('[data-control="reset"]');
@@ -36,6 +37,24 @@ export class DemoControls {
     this.range?.addEventListener(
       'input',
       (event) => this.controller?.seek(Number(event.target.value) / 1000, { ratio: true }),
+      { signal: this.signal },
+    );
+
+    this.range?.addEventListener(
+      'pointerdown',
+      () => { this.isScrubbing = true; },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'pointerup',
+      () => { this.isScrubbing = false; },
+      { signal: this.signal },
+    );
+
+    window.addEventListener(
+      'pointercancel',
+      () => { this.isScrubbing = false; },
       { signal: this.signal },
     );
 
@@ -84,7 +103,7 @@ export class DemoControls {
     if (this.currentTime) this.currentTime.textContent = formatTime(state.time);
     if (this.range) {
       const sliderValue = Math.round(progress * 1000);
-      if (document.activeElement !== this.range) {
+      if (!this.isScrubbing) {
         this.range.value = String(sliderValue);
       }
       this.range.style.setProperty('--progress', `${(progress * 100).toFixed(2)}%`);

@@ -423,6 +423,7 @@
 
 .scene-svg .callout {
   opacity: 0;
+  pointer-events: none;
   transition: opacity 200ms var(--ease-default);
 }
 

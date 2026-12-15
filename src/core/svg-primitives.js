@@ -35,6 +35,14 @@ export function easeOut(value) {
   return 1 - (1 - t) ** 3;
 }
 
+export function normalizeMoverAngle(angle) {
+  const numeric = finiteNumber(angle);
+  const wrapped = ((numeric + 180) % 360 + 360) % 360 - 180;
+  const reversed = Math.abs(wrapped) > 90;
+  const upright = reversed ? wrapped + (wrapped > 0 ? -180 : 180) : wrapped;
+  return { angle: upright, reversed };
+}
+
 export function sampleFrames(frames, time, easing = 'smooth') {
   if (!Array.isArray(frames) || frames.length === 0) return 0;
   const ordered = [...frames].sort((a, b) => finiteNumber(a?.[0]) - finiteNumber(b?.[0]));
@@ -418,7 +426,7 @@ function createTrainVisual(config, kind = 'train') {
     if (config.label) {
       group.appendChild(svgNode('text', { x: 0, y: 3, class: 'wagon-label' }, config.label));
     }
-    return group;
+    return { node: group, direction: null };
   }
 
   const cars = Math.max(1, Math.floor(finiteNumber(config.cars, 3)));
@@ -431,16 +439,17 @@ function createTrainVisual(config, kind = 'train') {
     d: `M ${-width / 2 + 9} 0 H ${width / 2 - 9}`,
     class: 'train-window',
   }));
-  group.appendChild(svgNode('path', {
+  const direction = svgNode('path', {
     d: `M ${width / 2 - 15} -4 L ${width / 2 - 8} 0 L ${width / 2 - 15} 4`,
     class: 'train-direction',
-  }));
+  });
+  group.appendChild(direction);
   group.appendChild(svgNode('circle', { cx: -width / 2 + 13, cy: height / 2 + 1, r: 2, class: 'train-wheel' }));
   group.appendChild(svgNode('circle', { cx: width / 2 - 13, cy: height / 2 + 1, r: 2, class: 'train-wheel' }));
   if (config.label) {
     group.appendChild(svgNode('text', { x: 0, y: 3.5, class: 'train-label' }, config.label));
   }
-  return group;
+  return { node: group, direction };
 }
 
 function createPassengerVisual(config) {
@@ -459,7 +468,7 @@ function createPassengerVisual(config) {
   if (config.label) {
     group.appendChild(svgNode('text', { x: 0, y: -11, class: 'passenger-label', 'text-anchor': 'middle' }, config.label));
   }
-  return group;
+  return { node: group };
 }
 
 function createCallout(config) {
@@ -468,6 +477,7 @@ function createCallout(config) {
   const group = svgNode('g', {
     class: 'callout',
     'data-tone': config.tone ?? 'cyan',
+    'aria-hidden': 'true',
   });
   if (config.leaderD) {
     group.appendChild(svgNode('path', { d: config.leaderD, class: 'callout-leader' }));
@@ -483,7 +493,7 @@ function createCallout(config) {
   }, config.subtext ?? '');
   group.appendChild(title);
   group.appendChild(subtext);
-  return { node: group, title, subtext, lastDisplay: undefined };
+  return { node: group, title, subtext, lastVisible: undefined };
 }
 
 function createMovingZone(config) {
@@ -657,18 +667,20 @@ export function createSvgScene(scenario) {
     { key: 'passengers', kind: 'passenger' },
   ].forEach(({ key, kind }) => {
     (spec[key] ?? []).forEach((config) => {
-      const node = kind === 'passenger'
+      const visual = kind === 'passenger'
         ? createPassengerVisual(config)
         : createTrainVisual(config, kind);
-      dynamicGroups.appendChild(node);
+      dynamicGroups.appendChild(visual.node);
       movers.push({
         config,
-        node,
+        node: visual.node,
+        directionNode: visual.direction ?? null,
         kind,
         route: routes.get(config.path),
         lastTransform: undefined,
         lastDisplay: undefined,
         lastOpacity: undefined,
+        lastReversed: undefined,
       });
     });
   });
@@ -714,8 +726,11 @@ export function createSvgScene(scenario) {
       setText(entry.title, state.title ?? entry.config.title ?? '');
       setText(entry.subtext, state.subtext ?? entry.config.subtext ?? '');
       const visible = isVisible(entry.config.visible, time);
-      setDisplay(entry.node, entry, visible);
-      entry.node.classList.toggle('is-visible', visible && entry.lastDisplay !== 'none');
+      if (entry.lastVisible !== visible) {
+        entry.node.classList.toggle('is-visible', visible);
+        entry.node.setAttribute('aria-hidden', visible ? 'false' : 'true');
+        entry.lastVisible = visible;
+      }
     });
   }
 
@@ -765,7 +780,8 @@ export function createSvgScene(scenario) {
         setDisplay(node, entry, false);
         return;
       }
-      const angle = config.rotation === false ? 0 : point.angle + finiteNumber(config.angleOffset, 0);
+      const rawAngle = config.rotation === false ? 0 : point.angle + finiteNumber(config.angleOffset, 0);
+      const { angle, reversed } = normalizeMoverAngle(rawAngle);
       const scale = finiteNumber(config.scale, 1);
       let halfWidth = finiteNumber(config.width, 0) / 2;
       let halfHeight = finiteNumber(config.height, 0) / 2;
@@ -795,6 +811,11 @@ export function createSvgScene(scenario) {
         return;
       }
       setDisplay(node, entry, true);
+      if (entry.directionNode && entry.lastReversed !== reversed) {
+        if (reversed) entry.directionNode.setAttribute('transform', 'scale(-1 1)');
+        else entry.directionNode.removeAttribute('transform');
+        entry.lastReversed = reversed;
+      }
       const transform = `translate(${round(point.x)} ${round(point.y)}) rotate(${round(angle)}) scale(${scale})`;
       setTransform(node, entry, transform);
       const opacity = config.opacity

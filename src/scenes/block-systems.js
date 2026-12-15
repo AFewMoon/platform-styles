@@ -95,7 +95,7 @@ const singleBlock = {
     routes: [{ id: 'single-line', d: 'M-100 220H1060' }],
     trains: [
       train('single-a', 'single-line', 'A 1001', 'cyan', [[0, 0], [1200, 0.18], [7000, 0.85], [9000, 1], [DURATION, 1]]),
-      train('single-b', 'single-line', 'B 1002', 'amber', [[0, 0], [2200, 0.12], [8500, 0.12], [10000, 0.25], [DURATION, 0.85]], { visible: [[1500, DURATION]] }),
+      train('single-b', 'single-line', 'B 1002', 'amber', [[0, 0], [2200, 0.24], [9000, 0.24], [11000, 0.32], [DURATION, 0.85]], { visible: [[1500, DURATION]] }),
     ],
     flows: [
       flow('M100 195H240', [[0, 7000]], 'cyan'),
